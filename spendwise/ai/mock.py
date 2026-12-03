@@ -124,10 +124,10 @@ class MockProvider(AIProvider):
             is_tool_call=False,
             text=(
                 "I can help you understand your spending! Try asking:\n"
-                "- "How much did I spend this month?"\n"
-                "- "Show my spending breakdown"\n"
-                "- "What are my top 5 transactions?"\n"
-                "- "What's my average daily spend?"\n"
-                "- "Search for transport expenses""
+                "- \"How much did I spend this month?\"\n"
+                "- \"Show my spending breakdown\"\n"
+                "- \"What are my top 5 transactions?\"\n"
+                "- \"What's my average daily spend?\"\n"
+                "- \"Search for transport expenses\""
             ),
         )

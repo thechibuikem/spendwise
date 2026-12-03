@@ -97,7 +97,7 @@ def _rule_zscore(df: pd.DataFrame) -> list[AnomalyFlag]:
                     description=(
                         f"Unusually large {category} transaction: "
                         f"₦{row['amount']:,.0f} on {row['date'].strftime('%d %b %Y')} "
-                        f"("{row['description']}")  — {threshold_label}."
+                        f"(\"{row['description']}\")  — {threshold_label}."
                     ),
                     transaction_ids=[int(row["id"])],
                 )

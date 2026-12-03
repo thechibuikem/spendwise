@@ -131,7 +131,7 @@ def _recommend_large_one_offs(df: pd.DataFrame) -> Recommendation:
         title="Your largest single purchase",
         message=(
             f"Your biggest transaction was ₦{amt:,.0f} on {dt} "
-            f"({cat}: "{desc}"). Make sure one-off large expenses like this "
+            f"({cat}: \"{desc}\"). Make sure one-off large expenses like this "
             f"are planned and necessary."
         ),
         savings=None,  # not recurring

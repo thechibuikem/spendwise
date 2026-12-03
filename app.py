@@ -35,6 +35,7 @@ from spendwise.db import (
 )
 from spendwise.categorizer import categorize
 from spendwise.anomaly import detect
+
 from spendwise.recommendations import generate
 from spendwise.chat import run_chat
 

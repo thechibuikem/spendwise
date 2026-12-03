@@ -52,7 +52,7 @@ def total_spending(period: str = "all", category: str | None = None) -> dict[str
     category: optional filter (e.g. "Food")
     """
     df = _load()
-    if df.empty:``
+    if df.empty:
         return {"error": "No transactions loaded."}
 
     today = date.today()
