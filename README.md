@@ -76,8 +76,8 @@ The brief is explicit that Chinedu wants a convincing, personalized assistant wh
 
 | Constraint from the brief | Decision |
 |---|---|
-| **2 working days, no extra engineers** | Smallest architecture that works. A hand-written agent loop (about 40 lines) instead of an agent framework. No multi-agent design, no extra services. |
-| **$15 API budget** | Small, inexpensive model. Categorization is rule-based, so it costs nothing. Token usage logged per chat turn so spend is visible. |
+| **2 working days, no extra engineers** | Smallest architecture that works. A hand-written tool-call loop instead of an agent framework. No multi-agent design, no extra services. |
+| **$15 API budget** | Categorization is rule-based, so it costs nothing. Only chat turns call the model. A mock provider covers all development and testing offline, so paid calls are reserved for real demo runs. |
 | **No bank API approval; CSV and synthetic data only** | No external enrichment. All analysis runs on uploaded data. A small synthetic dataset modelled on Nigerian student spending (₦, Bolt rides, data bundles, school fees) powers the demo. |
 | **"A functioning application, not just a chatbot"** | Full Streamlit app: upload, review and correct categories, anomaly review, chat. |
 | **Mandated stack** | Python 3.11+, Pandas, SQLite, Streamlit, Pydantic, and an AWS AI API (Amazon Bedrock) for the model. |
@@ -105,12 +105,23 @@ The brief is explicit that Chinedu wants a convincing, personalized assistant wh
 
 The brief states the team has not agreed on a definition and expects a reasonable, defensible assumption, documented. Here it is.
 
-A transaction or category is flagged when **either** rule fires:
+Two rules are applied, with a fallback so small datasets still get sensible results:
 
-- **Outlier amount:** the transaction is more than **3× the median** for its category **and** at least **₦5,000**. The median resists distortion by the outliers being hunted. The floor stops small amounts from being flagged as dramatic.
-- **Category spike:** a category's monthly total is up more than **40%** on the previous month **and** the increase is at least **₦10,000**.
+| Rule | Trigger | Minimum data |
+|---|---|---|
+| **Z-score outlier** | Amount is more than 2.5 standard deviations above its category mean | 5+ transactions in the category |
+| **Fallback outlier** | Amount is more than 3× its category mean | Fewer than 5 transactions in the category |
+| **Week-over-week jump** | Weekly spend is more than 50% above the average of the prior two weeks | 3+ calendar weeks of data |
 
-**Why this is defensible:** it is explainable in one sentence to a student or a product manager, deterministic, and conservative enough to avoid alert fatigue. **What it is not:** fraud detection. Flagged items are for the user to review. Nothing is accused or blocked. The thresholds are assumptions to tune with real pilot data, and are easy to change in one place.
+**Why this is defensible:**
+- **Statistical, not arbitrary.** A z-score asks "how unusual is this amount relative to this user's own habits in this category?" rather than applying one fixed Naira threshold to everyone. A ₦15,000 transport charge is normal for one student and alarming for another.
+- **Handles small data.** Students upload short histories, so a fallback rule covers categories with too few transactions for a meaningful standard deviation, instead of staying silent or producing noisy statistics.
+- **Catches both shapes of "unusual".** One rule finds a single odd transaction; the other finds a behavioural shift across weeks.
+- **Deterministic and explainable.** Same input, same output, and each flag can state which rule fired and why.
+
+**What it is not:** fraud detection. Flagged items are for the user to review. Nothing is accused or blocked. The thresholds (2.5 standard deviations, 3×, 50%) are assumptions to tune with real pilot data.
+
+**Known weakness:** mean and standard deviation are themselves pulled upward by the outliers being detected, which can mask extreme values in small categories. A median-based rule or a minimum-amount floor is the natural refinement.
 
 ## 6. How the agent satisfies "no fabricated numbers"
 
@@ -124,8 +135,8 @@ Student's question
       │ tool request
       ▼
  Python tools (Pandas + SQLite)  ──  deterministic, testable
-   get_transactions · spending_total · category_breakdown
-   compare_periods · find_anomalies
+   transactions · totals · category breakdowns
+   period comparison · anomalies
       │ exact results
       ▼
  Model  ──  explains the results in plain English
@@ -148,29 +159,30 @@ Student's question
 | Data processing | Pandas | Deterministic, testable calculations |
 | Storage | SQLite | No infrastructure to stand up; the brief says don't spend the project on infrastructure |
 | Validation | Pydantic | Bad files rejected at the boundary with clear messages |
-| Model | Amazon Bedrock (Converse API) | The AWS AI API the brief calls for, with tool-calling support |
-| Agent loop | Custom Python | Brief explicitly accepts it and rules out heavy frameworks |
+| Model | Amazon Bedrock (Claude 3 Sonnet) | The AWS AI API the brief calls for, with tool-calling support |
+| Agent loop | Custom Python (`chat.py`) | Brief explicitly accepts it and rules out heavy frameworks |
 
-The model sits behind a small provider interface with a Bedrock implementation and a scripted mock. Tests and offline development run free and repeatably, and the model can be swapped without touching the rest of the app.
+The model sits behind an `AIProvider` interface with two implementations: Amazon Bedrock for real use and an offline mock for development and tests. Tests run free and repeatably, and the model can be swapped without touching the rest of the app.
 
 ```
-spendwise-ai/
-├── .kiro/                 # requirements, design, tasks used to build it
-├── app/
-│   ├── ingest.py          # CSV parsing and validation
-│   ├── categorize.py      # keyword rules
-│   ├── analysis.py        # deterministic calculations
-│   ├── anomalies.py       # documented detection rules
-│   ├── tools.py           # tools exposed to the model
-│   ├── agent.py           # the loop
-│   ├── providers/         # bedrock + mock
-│   └── db.py              # SQLite
-├── data/sample_transactions.csv
-├── tests/
-└── streamlit_app.py
+spendwise/
+├── app.py                      # Streamlit entry point
+├── requirements.txt
+├── spendwise/
+│   ├── db.py                   # SQLite + Pydantic models
+│   ├── categorizer.py          # Keyword-rule categorizer
+│   ├── anomaly.py              # Anomaly detection (z-score + week-over-week jump)
+│   ├── recommendations.py      # Recommendations with traceable figures
+│   ├── tools.py                # Python tools the model calls
+│   ├── chat.py                 # Tool-call loop orchestration
+│   └── ai/
+│       ├── provider.py         # AIProvider interface
+│       ├── bedrock.py          # Amazon Bedrock implementation
+│       └── mock.py             # Offline mock for testing
+└── tests/
+    ├── sample_transactions.csv # 60+ realistic Nigerian student transactions
+    └── test_tools.py           # Unit tests (no AWS needed)
 ```
-
-*(Update paths to match the final repo.)*
 
 ## 8. How it was built
 
@@ -220,16 +232,27 @@ git clone <repo-url> && cd spendwise-ai
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 
-# Offline, no cloud account needed:
-MODEL_PROVIDER=mock streamlit run streamlit_app.py
-
-# With Amazon Bedrock (credentials from the environment, never committed):
-export AWS_REGION=<region>
-export BEDROCK_MODEL_ID=<model-id>
-MODEL_PROVIDER=bedrock streamlit run streamlit_app.py
+# Run with the offline mock provider (no AWS account needed):
+streamlit run app.py
 ```
 
-Sample data: `data/sample_transactions.csv`.
+Then upload `tests/sample_transactions.csv` to try it immediately (60+ realistic Nigerian student transactions).
+
+**Using Amazon Bedrock.** Provide AWS credentials through environment variables or an IAM role (never commit them), then switch the provider in the app sidebar:
+
+```bash
+export AWS_DEFAULT_REGION=us-east-1
+export AWS_ACCESS_KEY_ID=...
+export AWS_SECRET_ACCESS_KEY=...
+streamlit run app.py
+```
+
+**Run the tests** (no AWS needed):
+
+```bash
+pip install pytest
+python -m pytest tests/test_tools.py -v
+```
 
 ---
 
